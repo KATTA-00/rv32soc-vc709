@@ -3,7 +3,26 @@
 A classic in-order 5-stage RISC-V pipeline (RV32IM + Zicsr + Zifencei, M and U
 modes, 4-entry PMP), a small SoC around it, and **rvOS**: a preemptive
 multitasking kernel with user-mode isolation and a UART shell. Targets
-simulation (Verilator / Icarus) and the Xilinx **VC707** (Virtex-7) board.
+simulation (Verilator / Icarus) and the Xilinx **VC707** and **VC709**
+(Virtex-7) boards.
+
+**Running on hardware.** This repository's design has been built with Vivado
+2024.2 and run on a **VC709** board: timing met at 50 MHz with 6.0 ns of
+slack, all 40 on-board serial checks passed, and the LEDs were checked
+electrically over JTAG (see [FPGA: VC709](#fpga-vc709-built-and-run-on-hardware)).
+
+**Run your own C programs on it.** rvOS can receive a program over the
+UART and run it in user mode. On the machine the board is plugged into:
+
+```
+source env.sh
+rvrun sdk/examples/hello.c world 42   # compile with GCC + newlib, upload, run, interact
+rvterm                                # log into the board's shell
+```
+
+Guide: [`sdk/README.md`](sdk/README.md). The first commit of this repository
+is the original project as received; the commits after it add the VC709 port,
+the program loader, the SDK and host tools, and the hardware results.
 
 ```
 make sim      # build the Verilator model
@@ -41,8 +60,11 @@ pinned revisions by `tools/fetch_third_party.sh`.
 | `sw/` | rvOS: `kernel.c`, `user.c` (shell + programs), `trap.S`, `start.S`, `link.ld` |
 | `tests/` | riscv-tests runner, directed tests (`custom/`), random-vs-QEMU generator (`random/`), UART unit test, OS checker, coverage |
 | `formal/` | riscv-formal wrapper, PMA map, configs (standard and deep), results |
-| `fpga/vc707/` | Board top level (MMCM, reset), XDC, Vivado batch script, board-level simulation (`sim/`) |
-| `tools/` | hex conversion, critical-path estimator, stack-depth analyser, third-party fetch |
+| `fpga/vc707/` | Board top level (MMCM, reset), XDC, Vivado batch script, board-level simulation (`sim/`, `sim/run_xsim.sh` for real UNISIM primitives) |
+| `fpga/vc709/` | VC709 pins and Vivado script (same top level), JTAG-only `program.tcl`, boundary-scan LED check, `results/` from the hardware run |
+| `sdk/` | Build your own C programs for rvOS: startup code, newlib glue, linker script, examples, guide |
+| `host/` | `rvcc`, `rvrun`, `rvterm`: compile, upload and run programs, and the serial console |
+| `tools/` | hex conversion, critical-path estimator, stack-depth analyser, third-party fetch, `board_test.py` (on-board serial test) |
 
 ## Core microarchitecture
 
@@ -125,12 +147,18 @@ Accesses to unmapped addresses raise access faults.
 * The kernel has no initialised writable data (`link.ld` asserts it), so a
   reset that does not reload RAM (CPU_RESET on the board) reboots cleanly.
 * Syscalls (`ecall`, number in `a7`): exit, write, getc (blocking), sleep,
-  yield, getpid, uptime, spawn, wait, kill, ps, halt. The kernel validates
+  yield, getpid, uptime, spawn, wait, kill, ps, halt, load. The kernel validates
   every user pointer against the same layout the PMP enforces.
-* Shell builtins: `help ps kill uptime sleep echo halt`. Programs:
+* Shell builtins: `help ps kill uptime sleep echo halt load run`. Programs:
   `hello counter spin primes sort bench`, plus `fault`, `peek` and `illegal`,
   which deliberately violate isolation to show the kernel catching them.
-  Append `&` to run any program in the background.
+  Append `&` to run any program in the background. Ctrl-C kills the
+  program the shell is waiting for.
+* **Program slot.** `load <name>` receives a program from the host (length,
+  CRC-32, then the image) into 64 KiB at `0x10000`; `run [args]` starts it in
+  U-mode. PMP entry 2 (NAPOT, R+W+X) opens the slot only while that program
+  runs: `pmpcfg0` is rewritten on every context switch. The host side is
+  `host/rvtool.py`; programs are built with `sdk/` (see `sdk/README.md`).
 
 ## Verification
 
@@ -151,6 +179,9 @@ covers a different failure class; the last column says what it does not prove.
 | **Board-level simulation** (`make board-sim`) | `vc707_top` with behavioural MMCM/IBUFDS/BUFG: 50 MHz from 200 MHz, reset released after lock, PC-side UART at exactly 115200 baud both ways, LEDs count seconds, CPU_RESET reboots | Real Xilinx primitives, I/O timing, the board itself |
 | **Firmware** (`make firmware-check`) | clang static analyzer: 0 warnings; `vformat` vs glibc `snprintf`: 200,000 random cases identical; worst-case stack: kernel 384/4096 B, user task 1376/4016 B, no recursion | Dynamic memory errors outside the analysed paths |
 | Lint / synthesis | `verilator -Wall` clean; Yosys `synth_xilinx` with `check -assert`: no latches or loops | Vivado's result |
+| **Board-level simulation, real primitives** (`fpga/vc707/sim/run_xsim.sh`, Vivado xsim with `unisims_ver`) | 8/8: 20 ns core clock from the real MMCME2_BASE, reset after lock, LEDs count seconds, CPU_RESET reboots rvOS, no UART framing errors (`fpga/vc709/results/xsim_unisim_board_sim.log`) | I/O timing, the board itself |
+| **Loader checks** (`tests/check_loader.sh`, 18) | All pass: upload accepted; corrupted image and malformed header rejected; arguments passed; `.data`/`.bss` reset on every run; PMP still kills stores to kernel memory and UART MMIO from a loaded program; Ctrl-C; background run; second load or run refused while it runs | The binary upload mode (exercised on hardware by `rvrun`) |
+| **On hardware, VC709** (`tools/board_test.py`) | 40/40 serial checks (the full shell command set, bench, preemption, isolation faults, 100 Hz tick against the host clock); LEDs read through JTAG boundary scan follow `uptime`; user programs compiled with GCC + newlib run with interactive input | Other boards; long-term soak |
 
 **Negative controls.** Every new check was shown to fail on a deliberately
 broken design before its pass was trusted: a REM sign bug and a forwarding
@@ -222,12 +253,38 @@ the system simply stops until CPU_RESET.
 * Yosys estimate for `vc707_top`: ~3.9k LUTs, ~1.4k FFs, 4 DSP48E1,
   32 RAMB36E1, 1 MMCM. Vivado's numbers will differ.
 
-**Not verified here:** Vivado was not available in this environment, so the
-design has not been through Vivado synthesis, place and route, or timing
-analysis, and has not run on a board. 50 MHz was chosen to leave wide
-margin, but timing closure is unconfirmed. `read_mem` is how `build.tcl`
-hands the firmware image to `$readmemh`; if your Vivado version does not pick
-it up, set `MEMFILE` in `vc707_top.v` to an absolute path.
+Vivado 2024.2 implements this flow for the VC707's xc7vx485t with WNS
++5.67 ns and no DRC errors, but it has not been run on a VC707 board; the
+same top level runs on a VC709 (below). `read_mem` is how `build.tcl` hands
+the firmware image to `$readmemh` (Vivado 2024.2 picks it up: on the VC709
+build, the BRAM INIT contents decoded from the routed design match the
+image bit for bit).
+
+## FPGA: VC709 (built and run on hardware)
+
+```
+cd fpga/vc709
+vivado -mode batch -source build.tcl     # -> out/rv32soc_vc709.bit (~15 min)
+vivado -mode batch -source program.tcl   # JTAG only; never writes the flash
+```
+
+The VC709 port reuses `fpga/vc707/vc707_top.v` and the RTL unchanged. Only
+the part (`xc7vx690tffg1761-2`) and the 200 MHz clock pins differ
+(`H19`/`G18`, DIFF_SSTL15); reset, UART and LED pins are the same as on the
+VC707. A prebuilt bitstream is attached to the GitHub release.
+
+| Result (Vivado 2024.2) | |
+|---|---|
+| Setup WNS / TNS | **+6.003 ns** / 0 (50 MHz core clock, 20 ns period) |
+| Hold WHS | +0.071 ns |
+| Utilization | 3,428 LUTs (0.8%), 1,346 FFs, 32 RAMB36, 4 DSP48E1, 1 MMCM |
+| DRC | no errors. Warnings: DSP48 pipelining hints, CFGBVS not set, and REQP-1839 (BRAM address pins reachable from the reset synchronizer, whose flops use an asynchronous reset) |
+| Serial test | 40/40 at 115200 8N1 on the CP2103 USB-UART |
+| LEDs | read through JTAG boundary scan: seconds since boot, matching `uptime` |
+
+Reports and the full serial transcript are in `fpga/vc709/results/`.
+`led_check.py` reads the LED pads non-intrusively with the boundary-scan
+SAMPLE instruction, so no one has to look at the board.
 
 ## Known limitations and deviations
 

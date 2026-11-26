@@ -1,0 +1,75 @@
+#-----------------------------------------------------------
+# xsim v2024.2 (64-bit)
+# SW Build 5239630 on Fri Nov 08 22:34:34 MST 2024
+# IP Build 5239520 on Sun Nov 10 16:12:51 MST 2024
+# SharedData Build 5239561 on Fri Nov 08 14:39:27 MST 2024
+# Start of session at: Thu Nov 26 14:07:52 2026
+# Process ID         : 41276
+# Current directory  : <repo>/fpga/vc707/sim/xsim
+# Command line       : xsim -log run.log -mode tcl -source {xsim.dir/tb_vc707_sim/xsim_script.tcl}
+# Log file           : <repo>/fpga/vc707/sim/xsim/run.log
+# Journal file       : <repo>/fpga/vc707/sim/xsim/xsim.jou
+# Running On         : <host>
+# Platform           : Ubuntu
+# Operating System   : Ubuntu 24.04.4 LTS
+# Processor Detail   : Intel(R) Xeon(R) CPU E5-1630 v3 @ 3.70GHz
+# CPU Frequency      : 3690.351 MHz
+# CPU Physical cores : 4
+# CPU Logical cores  : 8
+# Host memory        : 33562 MB
+# Swap memory        : 146028 MB
+# Total Virtual      : 179591 MB
+# Available Virtual  : 174822 MB
+#-----------------------------------------------------------
+source xsim.dir/tb_vc707_sim/xsim_script.tcl
+# xsim {tb_vc707_sim} -autoloadwcfg -runall
+Time resolution is 1 ps
+run -all
+
+[tb] ok: core clock period is 20 ns (50 MHz)
+
+[tb] ok: reset released only after MMCM lock
+
+rvOS booting on rv32soc (5-stage RV32IM)
+  misa=40101100  mhartid=0  tasks=8 x 4096 B  tick=100 Hz
+  user rx region [00000000, 00003854), task memory at 00004000
+  starting shell (pid 1)
+
+rvOS shell. Type 'help'.
+$ hello vc707
+Hello from user mode! I am pid 2, arg: vc707
+$ uptime
+up 0.01 s (1 ticks)
+$ 
+[tb] ok: LEDs read 0 before one second
+
+[tb] ok: LEDs count seconds (1 after 1 s)
+ps
+PID  STATE   CPU(ticks)  NAME
+  0  ready           99  idle
+  1  run              0  sh
+$ 
+[tb] ok: one boot so far
+
+rvOS booting on rv32soc (5-stage RV32IM)
+  misa=40101100  mhartid=0  tasks=8 x 4096 B  tick=100 Hz
+  user rx region [00000000, 00003854), task memory at 00004000
+  starting shell (pid 1)
+
+rvOS shell. Type 'help'.
+$ 
+[tb] ok: CPU_RESET reboots rvOS
+
+[tb] ok: LEDs restart from 0 after reset
+ps
+PID  STATE   CPU(ticks)  NAME
+  0  ready            0  idle
+  1  run              0  sh
+$ 
+[tb] ok: no UART framing errors
+[tb] PASS
+$finish called at time : 1056432737782 ps : File "<repo>/fpga/vc707/sim/tb_vc707.v" Line 86
+run: Time (s): cpu = 00:00:01 ; elapsed = 01:49:13 . Memory (MB): peak = 1332.332 ; gain = 0.000 ; free physical = 20984 ; free virtual = 169415
+exit
+INFO: xsimkernel Simulation Memory Usage: 260152 KB (Peak: 321068 KB), Simulation CPU Usage: 6553000 ms
+INFO: [Common 17-206] Exiting xsim at Thu Nov 26 15:57:09 2026...

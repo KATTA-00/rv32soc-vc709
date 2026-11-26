@@ -1,0 +1,41 @@
+PASS  [spec] boot banner 'rvOS booting on rv32soc'
+PASS  [spec] banner shows user rx region   (end=00004be4)
+PASS  [spec] shell prompt '$ ' after boot
+PASS  [spec] help lists builtins and 9 programs
+PASS  [spec] hello fpga: greeting from user mode with arg
+PASS  [spec] primes 2000: '303 primes <= 2000, largest 1999'
+PASS  [spec] bench prints 2 CPI lines   (primes 685635 cycles 153798 instrs CPI 4.458; sort 293705 cycles 175582 instrs CPI 1.672)
+PASS  [spec] bench: primes result and sort round 1 checksum
+PASS  [spec] counters: five lines each, counting 1..5   (A=[1, 2, 3, 4, 5] B=[1, 2, 3, 4, 5])
+PASS  [spec] counters interleave   (order ABABABABAB)
+PASS  [spec] ps shows both background counters
+PASS  [spec] sleep 50 returns after ~0.5 s   (0.499 s host time)
+PASS  [spec] fault killed: store access fault, mtval=10000000
+PASS  [spec] peek killed: load access fault, mtval=00004be4 (banner rx-region end)
+PASS  [spec] illegal killed: illegal instruction (csrr mstatus)
+PASS  [spec] shell keeps working after fault (prompt, then 'peek' runs)
+PASS  [spec] shell keeps working after peek (prompt, then 'illegal' runs)
+PASS  [spec] shell keeps working after illegal (prompt, then 'sort 2' runs)
+PASS  [spec] sort 2: checksums b00ef9d9 then ba9ca287, both sorted
+PASS  [spec] each spin task: round 1 x=ae3700c1   (pid 11: x=ae3700c1, pid 12: x=ae3700c1)
+PASS  [spec] each spin task: round 2 x=5a3bc181   (pid 11: x=5a3bc181, pid 12: x=5a3bc181)
+PASS  [spec] two spins started in background
+PASS  [spec] second ps shows both spin tasks
+PASS  [spec] uptime agrees with host time since boot banner   (125 ticks vs 1.27 s host)
+PASS  [spec] no PANIC / unknown command / NOT SORTED
+PASS  [spec] no garbage characters after boot (baud / framing OK)
+PASS  [extended] spin 1000 & visible in ps   (pid 18)
+PASS  [extended] echo builtin
+PASS  [extended] primes 3000: 430 primes, largest 2999
+PASS  [extended] sort 4 (run 1): 4 checksums match Python
+PASS  [extended] sort 4 (run 2, with 2 spins competing): 4 checksums match Python
+PASS  [extended] spin 3 x2: round 1 x=ae3700c1 in both tasks
+PASS  [extended] spin 3 x2: round 2 x=5a3bc181 in both tasks
+PASS  [extended] spin 3 x2: round 3 x=2ace4241 in both tasks
+PASS  [extended] kill <pid> kills a running background task
+PASS  [extended] killed task gone from ps
+PASS  [extended] shell (pid 1) is protected from kill
+PASS  [extended] unknown command reported
+PASS  [extended] timer tick rate = 100 Hz vs host clock (50 MHz core clock)   (3001 ticks in 30.007 s = 100.01 Hz)
+PASS  [extended] no PANIC / NOT SORTED / garbage
+---- 40/40 checks passed

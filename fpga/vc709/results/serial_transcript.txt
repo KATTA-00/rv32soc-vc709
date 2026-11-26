@@ -1,0 +1,137 @@
+
+rvOS booting on rv32soc (5-stage RV32IM)
+  misa=40101100  mhartid=0  tasks=8 x 4096 B  tick=100 Hz
+  user rx region [00000000, 00004be4), task memory at 00006000
+  program slot [00010000, 00020000): load from the host, then 'run'
+  starting shell (pid 1)
+
+rvOS shell. Type 'help'.
+$ help
+builtins: help ps kill <pid> uptime sleep <ticks> echo <text> halt
+host programs: load <name> (receive one, see rvrun), run [args]; Ctrl-C stops a program
+programs (append & to run in background):
+  hello    print a greeting [arg]
+  counter  count to 5, sleeping between [label]
+  spin     CPU-bound loop, shows preemption [rounds]
+  primes   count primes with trial division [n]
+  sort     insertion-sort 256 words, verify [rounds]
+  bench    cycles/instructions/CPI of primes and sort
+  fault    store to UART MMIO from U-mode (PMP kills it)
+  peek     load kernel data from U-mode (PMP kills it)
+  illegal  read an M-mode CSR (illegal instruction)
+$ hello fpga
+Hello from user mode! I am pid 2, arg: fpga
+$ primes 2000
+303 primes <= 2000, largest 1999 (1 ticks)
+$ bench
+bench (includes syscalls and any timer interrupts in the window):
+303 primes <= 2000, largest 1999 (1 ticks)
+  primes     685635 cycles    153798 instrs  CPI 4.458
+[sort/pid 4] round 1 sorted checksum=b00ef9d9
+  sort       293705 cycles    175582 instrs  CPI 1.672
+$ counter A &
+[5] counter started in background
+$ [A/pid 5] 1 at tick 60
+counter B &
+[6] counter started in background
+[B/pid 6] 1 at tick 62
+$ ps
+PID  STATE   CPU(ticks)  NAME
+  0  ready           50  idle
+  1  run              6  sh
+  5  sleep            1  counter &
+  6  sleep            0  counter &
+$ sleep 50
+[A/pid 5] 2 at tick 66
+[B/pid 6] 2 at tick 67
+[A/pid 5] 3 at tick 71
+[B/pid 6] 3 at tick 72
+[A/pid 5] 4 at tick 76
+[B/pid 6] 4 at tick 77
+[A/pid 5] 5 at tick 81
+[B/pid 6] 5 at tick 82
+$ fault
+fault: writing the UART register directly from U-mode...
+
+[kernel] pid 7 (fault) killed: store access fault at pc=00003ea8, mtval=10000000
+[pid 7 exited with -1]
+$ peek
+peek: reading kernel memory at 00004be4...
+
+[kernel] pid 8 (peek) killed: load access fault at pc=00003f14, mtval=00004be4
+[pid 8 exited with -1]
+$ illegal
+illegal: reading mstatus (an M-mode CSR) from U-mode...
+
+[kernel] pid 9 (illegal) killed: illegal instruction at pc=00003f98, mtval=300025f3
+[pid 9 exited with -1]
+$ sort 2
+[sort/pid 10] round 1 sorted checksum=b00ef9d9
+[sort/pid 10] round 2 sorted checksum=ba9ca287
+$ spin 2 &
+[11] spin started in background
+$ spin 2 &
+[12] spin started in background
+$ ps
+PID  STATE   CPU(ticks)  NAME
+  0  ready          104  idle
+  1  run             10  sh
+ 11  ready            1  spin &
+ 12  ready            0  spin &
+$ [spin/pid 11] round 1 done, 4 ticks, x=ae3700c1
+uptime
+up 1.25 s (125 ticks)
+$ [spin/pid 12] round 1 done, 5 ticks, x=ae3700c1
+[spin/pid 11] round 2 done, 4 ticks, x=5a3bc181
+[spin/pid 12] round 2 done, 3 ticks, x=5a3bc181
+echo hello-from-the-host
+hello-from-the-host
+$ primes 3000
+430 primes <= 3000, largest 2999 (2 ticks)
+$ sort 4
+[sort/pid 14] round 1 sorted checksum=b00ef9d9
+[sort/pid 14] round 2 sorted checksum=ba9ca287
+[sort/pid 14] round 3 sorted checksum=88a193f3
+[sort/pid 14] round 4 sorted checksum=6d2f3001
+$ spin 3 &
+[15] spin started in background
+$ spin 3 &
+[16] spin started in background
+$ sort 4
+[sort/pid 17] round 1 sorted checksum=b00ef9d9
+[sort/pid 17] round 2 sorted checksum=ba9ca287
+[sort/pid 17] round 3 sorted checksum=88a193f3
+[sort/pid 17] round 4 sorted checksum=6d2f3001
+[spin/pid 15] round 1 done, 7 ticks, x=ae3700c1
+[spin/pid 16] round 1 done, 6 ticks, x=ae3700c1
+$ sleep 200
+[spin/pid 15] round 2 done, 6 ticks, x=5a3bc181
+[spin/pid 16] round 2 done, 6 ticks, x=5a3bc181
+[spin/pid 16] round 3 done, 4 ticks, x=2ace4241
+[spin/pid 15] round 3 done, 6 ticks, x=2ace4241
+$ ps
+PID  STATE   CPU(ticks)  NAME
+  0  ready          588  idle
+  1  run             12  sh
+$ spin 1000 &
+[18] spin started in background
+$ ps
+PID  STATE   CPU(ticks)  NAME
+  0  ready          588  idle
+  1  run             14  sh
+ 18  ready            1  spin &
+$ kill 18
+[kernel] killed pid 18 (spin)
+$ ps
+PID  STATE   CPU(ticks)  NAME
+  0  ready          588  idle
+  1  run             15  sh
+$ kill 1
+kill: no such pid (or protected)
+$ nosuchprog
+nosuchprog: unknown command
+$ uptime
+up 6.50 s (650 ticks)
+$ uptime
+up 36.51 s (3651 ticks)
+$ 
