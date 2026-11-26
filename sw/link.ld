@@ -36,6 +36,7 @@ SECTIONS
   .taskmem (NOLOAD) : { __taskmem_start = .; . += 8 * 4096; }
   .kstack (NOLOAD) : { . = ALIGN(16); . += 4096; __kstack_top = .; }
   ASSERT(. <= 0x20000, "image does not fit in 128 KiB RAM")
+  ASSERT(. <= 0x10000, "kernel overlaps the program slot at 0x10000 (APP_BASE in sys.h)")
 
   /DISCARD/ : { *(.comment) *(.eh_frame) *(.note*) }
 }

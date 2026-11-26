@@ -65,7 +65,9 @@ module tb_vc707;
         type_line("uptime");
         wait (prompt);
         check_that(led == 8'd0, "LEDs read 0 before one second");
-        wait ($realtime >= 1.02e9);               // just past one second
+        // just past one second (polled: some simulators, e.g. xsim, never
+        // re-evaluate a bare wait() on $realtime since it is not a signal)
+        while ($realtime < 1.02e9) @(posedge clk);
         check_that(led == 8'd1, "LEDs count seconds (1 after 1 s)");
         prompt = 1;
         type_line("ps");

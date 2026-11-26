@@ -13,6 +13,13 @@
 #define SYS_KILL    9   /* (pid)                      -> 0 or -1              */
 #define SYS_PS      10  /* ()                         -> 0, prints task table */
 #define SYS_HALT    11  /* (code)                     -> no return            */
+#define SYS_LOAD    12  /* (name)                     -> bytes loaded, -1 bad name/error, -3 busy */
 
 #define TICK_HZ 100
+
+/* Program slot for code uploaded from the host (SYS_LOAD), run with "run"
+ * or by its name. Code, data and stack of the loaded program all live here;
+ * PMP entry 2 grants R+W+X on it to that program only. NAPOT: 64 KiB aligned. */
+#define APP_BASE 0x00010000u
+#define APP_SIZE 0x00010000u
 #endif

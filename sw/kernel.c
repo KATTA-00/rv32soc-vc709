@@ -6,9 +6,12 @@
  * - Tasks run in U-mode, each in its own 4 KiB memory region. PMP enforces it:
  *     entry 0 (TOR):   [0, __uro_end)  R+X   shared code and read-only data
  *     entry 1 (NAPOT): the task's 4 KiB region, R+W (not X)
+ *     entry 2 (NAPOT): the 64 KiB program slot, R+W+X, only while the
+ *                      program loaded from the host (SYS_LOAD) is running
  *   Everything else (kernel data, other tasks, MMIO) faults in U-mode.
  * - Round-robin scheduling, preempted by the CLINT timer at TICK_HZ.
  * - UART receive is interrupt-driven (mip.MEIP); transmit is polled.
+ *   Ctrl-C (0x03) kills the program the shell is waiting for.
  */
 #include "hw.h"
 #include "sys.h"
@@ -35,6 +38,7 @@ struct task {
     uint32_t cpu_ticks;       /* timer ticks spent running */
     char     name[12];
     uint8_t *mem;
+    int      app;             /* runs the loaded program: PMP entry 2 enabled */
 };
 _Static_assert(__builtin_offsetof(struct task, pc) == 128, "trap.S frame layout");
 
@@ -56,6 +60,14 @@ static int need_resched;
 static struct task *woken;     /* task just woken by input: run it next */
 static char rxbuf[64];
 static uint32_t rx_head, rx_tail;
+static uint32_t app_size;      /* bytes in the program slot; 0 = nothing loaded (cleared on reset) */
+static char app_name[12];
+static int app_fresh;          /* not run since it was loaded: crt0 snapshots .data (else restores it) */
+
+/* PMP configuration: entries 0 and 1 always; entry 2 (program slot) only for the loaded program */
+#define PMPCFG_BASE ((PMP_R | PMP_X | PMP_TOR) | ((PMP_R | PMP_W | PMP_NAPOT) << 8))
+#define PMPCFG_APP  (PMPCFG_BASE | ((PMP_R | PMP_W | PMP_X | PMP_NAPOT) << 16))
+#define APP_PMPADDR ((APP_BASE >> 2) | ((APP_SIZE >> 3) - 1))
 
 /* ---------------------------------------------------------------- console */
 static void kputc(char c) {
@@ -116,9 +128,22 @@ static void timer_isr(void) {
 }
 
 /* ------------------------------------------------------------------- uart */
+static struct task *find_pid(int pid);
+static void task_exit(struct task *t, int code);
+
+/* Ctrl-C: kill the program the shell (pid 1) is waiting for, if any. */
+static void ctrl_c(void) {
+    struct task *sh = find_pid(1);
+    struct task *v = (sh && sh->state == T_WAIT) ? find_pid(sh->wait_pid) : 0;
+    if (!v || v->state == T_ZOMBIE) return;
+    kprintf("^C\n[kernel] killed pid %d (%s)\n", v->pid, v->name);
+    task_exit(v, -2);
+}
+
 static void uart_isr(void) {
     while (UART_STATUS & UART_RX_AVAIL) {
         char c = (char)(UART_RX & 0xFF);
+        if (c == 0x03) { ctrl_c(); continue; }
         struct task *w = 0;
         for (int i = 0; i < NTASK && !w; i++)
             if (tasks[i].state == T_GETC) w = &tasks[i];
@@ -168,6 +193,40 @@ static int task_spawn(const struct prog *p, const char *arg, int parent, int det
         t->pid = next_pid++;
         t->parent = parent;
         t->detached = detached;
+        t->app = 0;
+        return t->pid;
+    }
+    return -2;
+}
+
+static int app_running(void) {
+    for (int i = 0; i < NTASK; i++)
+        if (tasks[i].app && tasks[i].state != T_UNUSED && tasks[i].state != T_ZOMBIE) return tasks[i].pid;
+    return 0;
+}
+
+/* Start the loaded program: entry at APP_BASE with a0 = name, a1 = argument
+ * string (both copied into the task's own region), a2 = 1 on the first run
+ * after loading, stack at the slot's top. */
+static int app_spawn(const char *arg, int parent, int detached) {
+    if (!app_size) return -4;
+    if (app_running()) return -3;
+    for (int i = 1; i < NTASK; i++) {
+        struct task *t = &tasks[i];
+        if (t->state != T_UNUSED) continue;
+        t->mem = __taskmem_start + i * TASK_MEM;
+        task_init(t, app_name, 0, arg);
+        uint32_t namep = (t->regs[11] ? t->regs[11] : (uint32_t)t->mem + TASK_MEM) - sizeof app_name;
+        memcpy((void *)namep, app_name, sizeof app_name);
+        t->regs[2]  = APP_BASE + APP_SIZE;
+        t->regs[10] = namep;
+        t->regs[12] = (uint32_t)app_fresh;
+        app_fresh = 0;
+        t->pc = APP_BASE;
+        t->pid = next_pid++;
+        t->parent = parent;
+        t->detached = detached;
+        t->app = 1;
         return t->pid;
     }
     return -2;
@@ -215,6 +274,7 @@ static struct task *pick_next(void) {
 static int user_readable(const struct task *t, uint32_t p, uint32_t len) {
     if (p + len < p) return 0;
     if (p + len <= (uint32_t)__uro_end) return 1;
+    if (t->app && p >= APP_BASE && p + len <= APP_BASE + APP_SIZE) return 1;
     uint32_t b = (uint32_t)t->mem;
     return p >= b && p + len <= b + TASK_MEM;
 }
@@ -227,6 +287,100 @@ static int copy_user_str(const struct task *t, uint32_t p, char *dst, size_t max
         if (dst[i] == '\0') return 0;
     }
     return -1;
+}
+
+/* ---------------------------------------------------------- program loader */
+/* SYS_LOAD receives a program image from the host over the UART:
+ *   'H' or 'B', 8 hex digits length, 8 hex digits CRC-32 (zlib/IEEE), then
+ *   the image: 'H' = 2 hex digits per byte (whitespace ignored, can be typed
+ *   or pasted), 'B' = raw bytes (half the time; used by rvrun).
+ * It polls the UART with interrupts off (so a 0x03 data byte is not Ctrl-C),
+ * keeping the timer ticking. Bytes that arrived before the call (rxbuf) are
+ * consumed first. */
+static int load_byte(uint64_t *idle_until) {
+    for (;;) {
+        if (rx_head != rx_tail) return (uint8_t)rxbuf[rx_tail++ % sizeof rxbuf];
+        if (UART_STATUS & UART_RX_AVAIL) return (int)(UART_RX & 0xFF);
+        uint64_t now = mtime_now();
+        if (now >= next_deadline) timer_isr();      /* time, LEDs and sleepers keep going */
+        if (now >= *idle_until) return -1;
+    }
+}
+
+/* Next hex digit (0..15), -1 timeout, -2 anything else (e.g. Ctrl-C). */
+static int load_bad;                                /* the offending byte, for the error message */
+static int load_digit(void) {
+    for (;;) {
+        uint64_t idle_until = mtime_now() + 5ull * CLOCK_HZ;
+        int c = load_byte(&idle_until);
+        if (c < 0) return -1;
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') continue;
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        load_bad = c;
+        return -2;
+    }
+}
+
+static int load_word(uint32_t *v) {
+    *v = 0;
+    for (int i = 0; i < 8; i++) {
+        int d = load_digit();
+        if (d < 0) return d;
+        *v = (*v << 4) | (uint32_t)d;
+    }
+    return 0;
+}
+
+static int32_t sys_load(struct task *t, uint32_t name_ptr) {
+    char name[sizeof app_name];
+    if (copy_user_str(t, name_ptr, name, sizeof name) || !name[0]) return -1;
+    if (app_running()) return -3;
+    app_size = 0;                                   /* invalid until the CRC checks out */
+    kprintf("load: ready for %s (max %u bytes)\n", name, APP_SIZE - 4096);
+    uint32_t len = 0, want = 0, crc = 0xFFFFFFFFu;
+    const char *err = 0;
+    uint32_t at = 0;
+    int mode, r;
+    do {
+        uint64_t idle_until = mtime_now() + 5ull * CLOCK_HZ;
+        mode = load_byte(&idle_until);
+    } while (mode == ' ' || mode == '\t' || mode == '\r' || mode == '\n');
+    r = mode < 0 ? -1 : (mode == 'H' || mode == 'B') ? load_word(&len) : -2;
+    if (!r) r = load_word(&want);
+    if (r) err = r == -1 ? "timeout" : "bad header";
+    else if (len == 0 || len > APP_SIZE - 4096) err = "size out of range";
+    for (uint32_t i = 0; !err && i < len; i++) {
+        uint8_t b;
+        if (mode == 'B') {
+            uint64_t idle_until = mtime_now() + 5ull * CLOCK_HZ;
+            int c = load_byte(&idle_until);
+            if (c < 0) { err = "timeout"; break; }
+            b = (uint8_t)c;
+        } else {
+            int hi = load_digit(), lo = hi < 0 ? hi : load_digit();
+            if (hi < 0 || lo < 0) { err = (hi == -1 || lo == -1) ? "timeout" : "bad data"; at = i; break; }
+            b = (uint8_t)(hi << 4 | lo);
+        }
+        ((uint8_t *)APP_BASE)[i] = b;
+        crc ^= b;
+        for (int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xEDB88320u & -(crc & 1));
+    }
+    crc = ~crc;
+    if (!err && crc != want) err = "checksum mismatch";
+    if (err) {                                      /* swallow the rest of the stream */
+        uint64_t idle_until = mtime_now() + CLOCK_HZ / 5;
+        while (load_byte(&idle_until) >= 0) idle_until = mtime_now() + CLOCK_HZ / 5;
+        if (err[0] == 'b' && err[4] == 'd') kprintf("load: error: bad data (byte %02x at offset %u)\n", load_bad & 0xFF, at);
+        else kprintf("load: error: %s\n", err);
+        return -1;
+    }
+    memcpy(app_name, name, sizeof app_name);
+    app_size = len;
+    app_fresh = 1;
+    kprintf("load: %s: %u bytes, crc %08x OK. Type 'run [args]' or '%s [args]'\n", name, len, crc, name);
+    return (int32_t)len;
 }
 
 /* --------------------------------------------------------------- syscalls */
@@ -279,8 +433,13 @@ static void syscall(struct task *t) {
         ret = -1;
         for (const struct prog *p = user_progs; p->name; p++)
             if (!strcmp(p->name, name)) { ret = task_spawn(p, a1 ? arg : 0, t->pid, a2 != 0); break; }
+        if (ret == -1 && (!strcmp(name, "run") || (app_size && !strcmp(name, app_name))))
+            ret = app_spawn(a1 ? arg : 0, t->pid, a2 != 0);   /* -3 busy, -4 nothing loaded */
         break;
     }
+    case SYS_LOAD:
+        ret = sys_load(t, a0);
+        break;
     case SYS_WAIT: {
         struct task *c = find_pid((int32_t)a0);
         if (!c || c->parent != t->pid || c->detached) { ret = -1; break; }
@@ -356,6 +515,7 @@ uint32_t *trap_handler(uint32_t *frame) {
     need_resched = 0;
     cur = next;
     csr_write(pmpaddr1, task_pmpaddr(next));
+    csr_write(pmpcfg0, next->app ? PMPCFG_APP : PMPCFG_BASE);
     return next->regs;
 }
 
@@ -367,11 +527,15 @@ void kmain(void) {
             csr_read(misa), csr_read(mhartid), NTASK, TASK_MEM, TICK_HZ);
     kprintf("  user rx region [00000000, %08x), task memory at %08x\n",
             (uint32_t)__uro_end, (uint32_t)__taskmem_start);
+    kprintf("  program slot [%08x, %08x): load from the host, then 'run'\n",
+            APP_BASE, APP_BASE + APP_SIZE);
 
-    /* PMP: entry 0 = shared code/rodata (TOR), entry 1 = current task (NAPOT) */
+    /* PMP: entry 0 = shared code/rodata (TOR), entry 1 = current task (NAPOT),
+       entry 2 = program slot (NAPOT), enabled only for the loaded program */
     csr_write(pmpaddr0, (uint32_t)__uro_end >> 2);
     csr_write(pmpaddr1, 0);
-    csr_write(pmpcfg0, (PMP_R | PMP_X | PMP_TOR) | ((PMP_R | PMP_W | PMP_NAPOT) << 8));
+    csr_write(pmpaddr2, APP_PMPADDR);
+    csr_write(pmpcfg0, PMPCFG_BASE);
 
     /* Task 0: idle, always runnable, gets the CPU only when nothing else is. */
     tasks[0].mem = __taskmem_start;

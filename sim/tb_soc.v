@@ -141,19 +141,31 @@ module tb_soc;
     // A line starting with '#' (e.g. "#RESET") is not typed: the testbench
     // pulses the SoC reset instead, like pressing CPU_RESET on the board.
     // RAM is not reloaded, exactly as on the FPGA.
+    // A line starting with '!' is raw data (e.g. a program image for the
+    // shell's "load"): typed without waiting for a prompt, after a pause that
+    // lets the receiver get ready, and with no echo expected. Neither the '!'
+    // nor the line's newline is typed (a stray newline would make the shell
+    // print an extra prompt, which would release the next line too early).
     reg [8*256-1:0] in_file;
     integer fd, ch;
-    reg line_start, directive;
+    reg line_start, directive, raw;
     initial begin
         if ($value$plusargs("uart_in=%s", in_file)) begin
             fd = $fopen(in_file, "r");
             line_start = 1'b1;
             directive = 1'b0;
+            raw = 1'b0;
             ch = $fgetc(fd);
             while (ch != -1) begin
                 if (line_start) begin
-                    wait (prompt_seen);                   // send each line at a fresh prompt
-                    prompt_seen = 1'b0;
+                    raw = (ch == "!");
+                    if (raw) begin
+                        repeat (100000) @(posedge clk);
+                        ch = $fgetc(fd);                  // skip the '!'
+                    end else begin
+                        wait (prompt_seen);               // send each line at a fresh prompt
+                        prompt_seen = 1'b0;
+                    end
                     line_start = 1'b0;
                     directive = (ch == "#");
                 end
@@ -166,8 +178,8 @@ module tb_soc;
                         line_start = 1'b1;
                     end
                 end else begin
-                    send_byte(ch[7:0]);
-                    if (ch >= 32 && ch < 127) begin      // expect this key echoed back
+                    if (!(raw && ch == 10)) send_byte(ch[7:0]);
+                    if (ch >= 32 && ch < 127 && !raw) begin  // expect this key echoed back
                         echo_pending = 1'b1;
                         echo_char = ch[7:0];
                         echo_sent_at = cycles;

@@ -26,6 +26,7 @@ static inline int32_t syscall3(uint32_t n, uint32_t a, uint32_t b, uint32_t c) {
 #define sys_kill(p)        syscall3(SYS_KILL, (uint32_t)(p), 0, 0)
 #define sys_ps()           syscall3(SYS_PS, 0, 0, 0)
 #define sys_halt(c)        syscall3(SYS_HALT, (uint32_t)(c), 0, 0)
+#define sys_load(n)        syscall3(SYS_LOAD, (uint32_t)(n), 0, 0)
 
 static void puts_(const char *s) { sys_write(s, strlen(s)); }
 
@@ -206,12 +207,13 @@ static int tokenize(char *s, char **tok, int max) {
 static int sh_main(const char *arg) {
     (void)arg;
     char line[64];
-    char *tok[4];
+    char *tok[12];
+    char args[64];
     puts_("rvOS shell. Type 'help'.\n");
     for (;;) {
         puts_("$ ");
         readline(line, sizeof line);
-        int n = tokenize(line, tok, 4);
+        int n = tokenize(line, tok, 12);
         if (n == 0) continue;
         int bg = (n > 1 && !strcmp(tok[n - 1], "&"));
         if (bg) n--;
@@ -219,6 +221,7 @@ static int sh_main(const char *arg) {
 
         if (!strcmp(tok[0], "help")) {
             puts_("builtins: help ps kill <pid> uptime sleep <ticks> echo <text> halt\n"
+                  "host programs: load <name> (receive one, see rvrun), run [args]; Ctrl-C stops a program\n"
                   "programs (append & to run in background):\n");
             for (const struct prog *p = user_progs; p->name; p++)
                 if (p->help) printf("  %-8s %s\n", p->name, p->help);
@@ -235,9 +238,23 @@ static int sh_main(const char *arg) {
             printf("%s\n", a1 ? a1 : "");
         } else if (!strcmp(tok[0], "halt")) {
             sys_halt(0);
+        } else if (!strcmp(tok[0], "load")) {
+            int r = sys_load(a1 ? a1 : "prog");    /* the kernel reports success or failure */
+            if (r == -3) puts_("load: the loaded program is still running; kill it first\n");
         } else {
+            if (n > 2) {                           /* programs get all their words: "a b c" */
+                size_t k = 0;
+                for (int i = 1; i < n; i++) {
+                    if (i > 1 && k < sizeof args - 1) args[k++] = ' ';
+                    for (const char *s = tok[i]; *s && k < sizeof args - 1; s++) args[k++] = *s;
+                }
+                args[k] = '\0';
+                a1 = args;
+            }
             int pid = sys_spawn(tok[0], a1, bg);
             if (pid == -1) printf("%s: unknown command\n", tok[0]);
+            else if (pid == -3) puts_("run: the loaded program is already running\n");
+            else if (pid == -4) puts_("run: no program loaded (use rvrun on the host)\n");
             else if (pid < 0) puts_("spawn: no free task slots\n");
             else if (bg) printf("[%d] %s started in background\n", pid, tok[0]);
             else {

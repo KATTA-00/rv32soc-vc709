@@ -5,3 +5,13 @@ fpga/vc707/out/
 fpga/vc707/sim/obj/
 fpga/vc707/sim/firmware.mem
 fpga/vc707/sim/*.log
+__pycache__/
+# Vivado runs (reports worth keeping are copied, path-scrubbed, to fpga/vc709/results/)
+fpga/*/out/
+fpga/*/.Xil/
+fpga/*/*.log
+fpga/*/*.jou
+fpga/vc707/sim/xsim/
+# rvcc output next to your sources
+*.elf
+*.bin
