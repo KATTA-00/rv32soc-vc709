@@ -1,0 +1,45 @@
+[mmcm] fin=200.0 MHz VCO=1000.0 MHz fout=50.000 MHz
+
+[tb] ok: core clock period is 20 ns (50 MHz)
+
+[tb] ok: reset released only after MMCM lock
+
+rvOS booting on rv32soc (5-stage RV32IM)
+  misa=40101100  mhartid=0  tasks=8 x 4096 B  tick=100 Hz
+  user rx region [00000000, 00003854), task memory at 00004000
+  starting shell (pid 1)
+
+rvOS shell. Type 'help'.
+$ hello vc707
+Hello from user mode! I am pid 2, arg: vc707
+$ uptime
+up 0.01 s (1 ticks)
+$ 
+[tb] ok: LEDs read 0 before one second
+
+[tb] ok: LEDs count seconds (1 after 1 s)
+ps
+PID  STATE   CPU(ticks)  NAME
+  0  ready           99  idle
+  1  run              0  sh
+$ 
+[tb] ok: one boot so far
+
+rvOS booting on rv32soc (5-stage RV32IM)
+  misa=40101100  mhartid=0  tasks=8 x 4096 B  tick=100 Hz
+  user rx region [00000000, 00003854), task memory at 00004000
+  starting shell (pid 1)
+
+rvOS shell. Type 'help'.
+$ 
+[tb] ok: CPU_RESET reboots rvOS
+
+[tb] ok: LEDs restart from 0 after reset
+ps
+PID  STATE   CPU(ticks)  NAME
+  0  ready            0  idle
+  1  run              0  sh
+$ 
+[tb] ok: no UART framing errors
+[tb] PASS
+- tb_vc707.v:84: Verilog $finish

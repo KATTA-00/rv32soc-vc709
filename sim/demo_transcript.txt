@@ -1,0 +1,89 @@
+
+rvOS booting on rv32soc (5-stage RV32IM)
+  misa=40101100  mhartid=0  tasks=8 x 4096 B  tick=100 Hz
+  user rx region [00000000, 00003854), task memory at 00004000
+  starting shell (pid 1)
+
+rvOS shell. Type 'help'.
+$ help
+builtins: help ps kill <pid> uptime sleep <ticks> echo <text> halt
+programs (append & to run in background):
+  hello    print a greeting [arg]
+  counter  count to 5, sleeping between [label]
+  spin     CPU-bound loop, shows preemption [rounds]
+  primes   count primes with trial division [n]
+  sort     insertion-sort 256 words, verify [rounds]
+  bench    cycles/instructions/CPI of primes and sort
+  fault    store to UART MMIO from U-mode (PMP kills it)
+  peek     load kernel data from U-mode (PMP kills it)
+  illegal  read an M-mode CSR (illegal instruction)
+$ hello world
+Hello from user mode! I am pid 2, arg: world
+$ primes 2000
+303 primes <= 2000, largest 1999 (1 ticks)
+$ bench
+bench (includes syscalls and any timer interrupts in the window):
+303 primes <= 2000, largest 1999 (1 ticks)
+  primes     572713 cycles     97325 instrs  CPI 5.884
+[sort/pid 4] round 1 sorted checksum=b00ef9d9
+  sort       168261 cycles    112860 instrs  CPI 1.490
+$ counter A &
+[A/pid 5] 1 at tick 3
+[5] counter started in background
+$ counter B &
+[6] counter started in background
+$ [B/pid 6] 1 at tick 3
+ps
+PID  STATE   CPU(ticks)  NAME
+  0  ready            0  idle
+  1  run              1  sh
+  5  sleep            0  counter &
+  6  ready            0  counter &
+$ sleep 30
+[A/pid 5] 2 at tick 8
+[B/pid 6] 2 at tick 8
+[A/pid 5] 3 at tick 13
+[B/pid 6] 3 at tick 13
+[A/pid 5] 4 at tick 18
+[B/pid 6] 4 at tick 18
+[A/pid 5] 5 at tick 23
+[B/pid 6] 5 at tick 23
+$ fault
+fault: writing the UART register directly from U-mode...
+
+[kernel] pid 7 (fault) killed: store access fault at pc=00002d58, mtval=10000000
+[pid 7 exited with -1]
+$ peek
+peek: reading kernel memory at 00003854...
+
+[kernel] pid 8 (peek) killed: load access fault at pc=00002dc4, mtval=00003854
+[pid 8 exited with -1]
+$ illegal
+illegal: reading mstatus (an M-mode CSR) from U-mode...
+
+[kernel] pid 9 (illegal) killed: illegal instruction at pc=00002e48, mtval=300025f3
+[pid 9 exited with -1]
+$ spin 2 &
+[10] spin started in background
+$ spin 2 &
+[11] spin started in background
+$ ps
+PID  STATE   CPU(ticks)  NAME
+  0  ready           30  idle
+  1  run              1  sh
+ 10  ready            0  spin &
+ 11  ready            0  spin &
+$ sleep 120
+[spin/pid 10] round 1 done, 4 ticks, x=ae3700c1
+[spin/pid 11] round 1 done, 4 ticks, x=ae3700c1
+[spin/pid 11] round 2 done, 4 ticks, x=5a3bc181
+[spin/pid 10] round 2 done, 5 ticks, x=5a3bc181
+$ uptime
+up 1.53 s (153 ticks)
+$ halt
+[kernel] halt requested by pid 1, uptime 153 ticks
+
+[tb] HALT code=0 cycles=76554070 instret=38800242
+[tb] interrupt coverage: total=238 mid-divide=1 on-load/store=6 on-taken-branch=46 during-load-use-stall=0
+[tb] keystroke echo latency: max=5545 cycles over 17 keys
+- sim/tb_soc.v:74: Verilog $finish

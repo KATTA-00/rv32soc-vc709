@@ -1,0 +1,7 @@
+build/
+sw/build*/
+third_party/
+fpga/vc707/out/
+fpga/vc707/sim/obj/
+fpga/vc707/sim/firmware.mem
+fpga/vc707/sim/*.log

@@ -1,0 +1,17 @@
+help
+hello world
+primes 2000
+bench
+counter A &
+counter B &
+ps
+sleep 30
+fault
+peek
+illegal
+spin 2 &
+spin 2 &
+ps
+sleep 120
+uptime
+halt

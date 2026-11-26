@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# SymbiYosys driver from third_party/sby (pinned to the yosys-0.33 tag).
+exec python3 "$(dirname "$0")/../../third_party/sby/sbysrc/sby.py" "$@"

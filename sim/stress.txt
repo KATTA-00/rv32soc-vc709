@@ -1,0 +1,9 @@
+primes 3000
+spin 3 &
+sort 4 &
+spin 3 &
+counter C &
+ps
+sleep 16000
+ps
+halt

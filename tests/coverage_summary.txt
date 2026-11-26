@@ -1,0 +1,10 @@
+  rv_core.v    147/147  lines
+  rv_decode.v   78/78   lines
+  rv_div.v      26/26   lines
+  rv_csr.v     106/106  lines
+  rv_pmp.v      15/15   lines
+  uart.v        61/61   lines
+  clint.v       28/28   lines
+  soc_ram.v     11/12   lines  never executed: [27]
+  soc_top.v      9/9    lines
+RTL line coverage: 481/482 (99.8%)

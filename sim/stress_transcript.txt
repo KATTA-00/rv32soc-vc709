@@ -1,0 +1,52 @@
+
+rvOS booting on rv32soc (5-stage RV32IM)
+  misa=40101100  mhartid=0  tasks=8 x 4096 B  tick=100 Hz
+  user rx region [00000000, 00003844), task memory at 00004000
+  starting shell (pid 1)
+
+rvOS shell. Type 'help'.
+$ primes 3000
+430 primes <= 3000, largest 2999 (1807 ticks)
+$ spin 3 &
+[3] spin started in background
+$ sort 4 &
+[4] sort started in background
+$ spin 3 &
+[5] spin started in background
+$ counter C &
+[6] counter started in background
+[C/pid 6] 1 at tick 1947
+$ ps
+PID  STATE   CPU(ticks)  NAME
+  0  ready            5  idle
+  1  run             63  sh
+  3  ready           43  spin &
+  4  ready           29  sort &
+  5  ready           19  spin &
+  6  ready            4  counter &
+$ [C/pid 6] 2 at tick 1973
+sleep 1[C/pid 6] 3 at tick 1997
+6000
+[C/pid 6] 4 at tick 2020
+[C/pid 6] 5 at tick 2039
+[sort/pid 4] round 1 sorted checksum=b00ef9d9
+[sort/pid 4] round 2 sorted checksum=ba9ca287
+[sort/pid 4] round 3 sorted checksum=88a193f3
+[sort/pid 4] round 4 sorted checksum=6d2f3001
+[spin/pid 5] round 1 done, 4799 ticks, x=ae3700c1
+[spin/pid 3] round 1 done, 5215 ticks, x=ae3700c1
+[spin/pid 5] round 2 done, 3792 ticks, x=5a3bc181
+[spin/pid 3] round 2 done, 4146 ticks, x=5a3bc181
+[spin/pid 5] round 3 done, 3792 ticks, x=2ace4241
+[spin/pid 3] round 3 done, 3642 ticks, x=2ace4241
+$ ps
+PID  STATE   CPU(ticks)  NAME
+  0  ready         3165  idle
+  1  run             78  sh
+$ halt
+[kernel] halt requested by pid 1, uptime 18039 ticks
+
+[tb] HALT code=0 cycles=17729949 instret=11814919
+[tb] interrupt coverage: total=18074 mid-divide=1676 on-load/store=565 on-taken-branch=6237 during-load-use-stall=362
+[tb] keystroke echo latency: max=32410 cycles over 9 keys
+- sim/tb_soc.v:74: Verilog $finish

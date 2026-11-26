@@ -1,0 +1,55 @@
+
+rvOS booting on rv32soc (5-stage RV32IM)
+  misa=40101100  mhartid=0  tasks=8 x 4096 B  tick=100 Hz
+  user rx region [00000000, 00003854), task memory at 00004000
+  starting shell (pid 1)
+
+rvOS shell. Type 'help'.
+$ hello
+Hello from user mode! I am pid 2
+$ hello
+Hello from user mode! I am pid 3
+$ hello
+Hello from user mode! I am pid 4
+$ ps
+PID  STATE   CPU(ticks)  NAME
+  0  ready            0  idle
+  1  run              0  sh
+$ 
+[tb] RESET pulse at cycle 95963
+
+rvOS booting on rv32soc (5-stage RV32IM)
+  misa=40101100  mhartid=0  tasks=8 x 4096 B  tick=100 Hz
+  user rx region [00000000, 00003854), task memory at 00004000
+  starting shell (pid 1)
+
+rvOS shell. Type 'help'.
+$ ps
+PID  STATE   CPU(ticks)  NAME
+  0  ready            0  idle
+  1  run              0  sh
+$ kill 1
+kill: no such pid (or protected)
+$ spin 9 &
+[2] spin started in background
+$ spin 9 &
+[3] spin started in background
+$ echo typing-while-two-cpu-bound-tasks-run
+typing-while-two-cpu-bound-tasks-run
+$ ps
+PID  STATE   CPU(ticks)  NAME
+  0  ready            0  idle
+  1  run              0  sh
+  2  ready            0  spin &
+  3  ready            0  spin &
+$ kill 3
+[kernel] killed pid 3 (spin)
+$ kill 2
+[kernel] killed pid 2 (spin)
+$ halt
+[kernel] halt requested by pid 1, uptime 0 ticks
+
+[tb] HALT code=0 cycles=294419 instret=126178
+[tb] interrupt coverage: total=72 mid-divide=0 on-load/store=0 on-taken-branch=3 during-load-use-stall=0
+[tb] keystroke echo latency: max=4545 cycles over 13 keys
+- sim/tb_soc.v:74: Verilog $finish

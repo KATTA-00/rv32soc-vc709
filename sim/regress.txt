@@ -1,0 +1,14 @@
+hello
+hello
+hello
+ps
+#RESET
+ps
+kill 1
+spin 9 &
+spin 9 &
+echo typing-while-two-cpu-bound-tasks-run
+ps
+kill 3
+kill 2
+halt
